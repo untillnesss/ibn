@@ -19,7 +19,7 @@ import { applyChangePayload, fetchAllFamilies } from '@/services/familyDataServi
 import { currentUser, isAdmin } from '@/services/authState'
 import { ensureLoggedIn } from '@/services/authActions'
 import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '@/services/notify'
-import { showPending, editFormOpen } from '@/services/viewState'
+import { showPending, editFormOpen, treeLayout } from '@/services/viewState'
 import { mergePendingIntoNodes, toDeltaPayload, snapshotBefore } from '@/services/pendingOverlay'
 
 const tableName = 'families'
@@ -144,6 +144,14 @@ function myTree(domEl, x) {
     '<text x="76" y="17.5" text-anchor="middle" style="font-size: 12px; font-weight: bold;" fill="#333333">Lihat Leluhur</text>' +
     '</g>'
 
+  // Tampilan samping: jarak antar generasi sempit, jadi pakai tombol bulat 26px dengan
+  // panah kiri/kanan (label tetap ada sebagai tooltip <title>).
+  const circleButton = (id, title, direction, color) =>
+    `<g id="${id}" style="cursor:pointer;"><title>${title}</title>` +
+    '<circle cx="13" cy="13" r="13" fill="#ffffff" stroke="#aeaeae" stroke-width="1"></circle>' +
+    `<path d="${direction === 'right' ? 'M10.5 7 l6 6 l-6 6' : 'M15.5 7 l-6 6 l6 6'}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>` +
+    '</g>'
+
   FamilyTree.templates.sriniz = Object.assign({}, FamilyTree.templates.base)
 
   FamilyTree.templates.sriniz.size = [340, 90]
@@ -175,7 +183,11 @@ function myTree(domEl, x) {
           <text x="106" y="17.5" text-anchor="middle" style="font-size: 12px; font-weight: bold;" fill="#333333">Sembunyikan Keturunan</text>
         </g>
         ${ancestorPill('sriniz_male_up', '#039BE5')}
-        ${ancestorPill('sriniz_female_up', '#FF46A3')}`
+        ${ancestorPill('sriniz_female_up', '#FF46A3')}
+        ${circleButton('collapse_side', 'Sembunyikan Keturunan', 'left', '#039BE5')}
+        ${circleButton('expand_side', 'Lihat Keturunan', 'right', '#039BE5')}
+        ${circleButton('sriniz_male_up_side', 'Lihat Leluhur', 'left', '#039BE5')}
+        ${circleButton('sriniz_female_up_side', 'Lihat Leluhur', 'left', '#FF46A3')}`
 
   const field0Template =
     '<text style="font-size: 16px; font-weight: bold;" fill="#ffffff" x="100" y="30">{val}</text>'
@@ -210,19 +222,7 @@ function myTree(domEl, x) {
   FamilyTree.templates.sriniz_female.field_2 = field2Template
   FamilyTree.templates.sriniz_female.field_4 = unverifiedTemplate
 
-  // Tombol buka cabang (muncul hanya pada kartu yang keturunannya sedang disembunyikan).
-  // Library menggambarnya di grup terpisah yang titik nol-nya = TENGAH BAWAH kartu,
-  // jadi translate(-68, 10) = pil selebar 136px terpusat, 10px di bawah kartu.
-  const expandIcon =
-    '<g transform="translate(-68, 10)" style="cursor:pointer;">' +
-    '<title>Lihat Keturunan</title>' +
-    '<rect x="0" y="0" width="136" height="26" rx="13" ry="13" fill="#ffffff" stroke="#aeaeae" stroke-width="1"></rect>' +
-    '<path d="M14 10 l5 5 l5 -5" fill="none" stroke="#039BE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>' +
-    '<text x="79" y="17.5" text-anchor="middle" style="font-size: 12px; font-weight: bold;" fill="#333333">Lihat Keturunan</text>' +
-    '</g>'
-
-  FamilyTree.templates.sriniz_male.plus = expandIcon
-  FamilyTree.templates.sriniz_female.plus = expandIcon
+  applyLayoutTemplates()
 
   // Image
   const imgTemplate =
@@ -234,11 +234,6 @@ function myTree(domEl, x) {
 
   FamilyTree.templates.sriniz_male.img_0 = imgTemplate
   FamilyTree.templates.sriniz_female.img_0 = imgTemplate
-
-  // Tombol naik ke orang tua. Grupnya bertitik nol di POJOK KIRI ATAS kartu,
-  // jadi x=105 (=170-65) memusatkan pil 130px, y=-34 = 8px di atas kartu.
-  FamilyTree.templates.sriniz_male.up = '<use x="105" y="-34" xlink:href="#sriniz_male_up"></use>'
-  FamilyTree.templates.sriniz_female.up = '<use x="105" y="-34" xlink:href="#sriniz_female_up"></use>'
 
   // Pointer
   FamilyTree.templates.sriniz.pointer =
@@ -265,10 +260,13 @@ function myTree(domEl, x) {
       edit: { text: 'Ubah' },
       details: { text: 'Lihat Selengkapnya' },
     },
-    levelSeparation: 100,
+    orientation: layoutConfig().orientation,
+    levelSeparation: layoutConfig().levelSeparation,
     siblingSeparation: 80,
     minPartnerSeparation: 50,
     orderBy: 'born',
+    // Awalnya hanya generasi teratas yang tampil; semua keturunan tertutup.
+    collapse: { level: 1, allChildren: true },
     miniMap: true,
     toolbar: {
       fullScreen: true,
@@ -347,10 +345,18 @@ function myTree(domEl, x) {
   familyTree.on('render-link', function (sender, args) {
     if (args.cnode.ppid != undefined) {
       const { xa, ya } = args.p
-      const cardBottom = ya + FamilyTree.templates.sriniz.size[1] / 2
-      args.html +=
-        `<use xlink:href="#heart" x="${xa}" y="${ya}"/>` +
-        `<use data-ctrl-ec-id="${args.node.id}" xlink:href="#collapse_pill" x="${xa - 95}" y="${cardBottom + 10}"/>`
+      const [cardW, cardH] = FamilyTree.templates.sriniz.size
+      args.html += `<use xlink:href="#heart" x="${xa}" y="${ya}"/>`
+      // Terbuka sebagian (mis. setelah "Lihat Leluhur", hanya anak di jalur leluhur yang
+      // tampil): library sudah menaruh "Lihat Keturunan" di titik ini, jangan tumpuk.
+      const partlyOpen = args.node.ftChildrenIds?.some((id) => sender.getNode(id)?.collapsed)
+      // (xa, ya) = ikon hati, titik tengah antara kedua pasangan.
+      // Ke bawah: pil 190px di bawah kartu. Ke samping: tombol bulat di kanan kartu.
+      const pos = isSideLayout()
+        ? { href: 'collapse_side', x: xa + cardW / 2 + 12, y: ya - 13 }
+        : { href: 'collapse_pill', x: xa - 95, y: ya + cardH / 2 + 10 }
+      if (!partlyOpen)
+        args.html += `<use data-ctrl-ec-id="${args.node.id}" xlink:href="#${pos.href}" x="${pos.x}" y="${pos.y}"/>`
     }
     if (args.cnode.isPartner && args.node.partnerSeparation == 50)
       args.html += `<use xlink:href="#heart" x="${args.p.xb}" y="${args.p.yb}"/>`
@@ -396,16 +402,43 @@ function myTree(domEl, x) {
     }
   })
 
+  // collapse.allChildren juga menyembunyikan PASANGAN, padahal anak hanya bisa disusun
+  // kalau kedua orang tuanya tampil. Jadi setiap kali membuka, ikutkan pasangannya.
+  const spousesOf = (id) => familyTree.get(id)?.pids ?? []
+
   familyTree.on('expcollclick', function (sender, isCollapsing, nodeId) {
     var node = familyTree.getNode(nodeId)
     if (isCollapsing) {
       familyTree.expandCollapse(nodeId, [], node.ftChildrenIds)
     } else {
-      familyTree.expandCollapse(nodeId, node.ftChildrenIds, [])
+      const ids = [...spousesOf(nodeId), ...node.ftChildrenIds, ...node.ftChildrenIds.flatMap(spousesOf)]
+      familyTree.expandCollapse(nodeId, [...new Set(ids)], [])
     }
     return false
   })
 
+  // "Lihat Leluhur": bawaan library mengganti root ke orang tua, tapi pasangan orang tua
+  // masih tertutup -> anak tak bisa disusun -> kamera NaN -> layar kosong. Lakukan sendiri:
+  // ganti root, buka seluruh jalur leluhur (root yang dipilih library bisa kakek, bukan
+  // orang tua) beserta pasangan tiap orang di jalur itu, lalu fokus ke node ini.
+  familyTree.on('up-click', function (sender, args) {
+    const ancestors = []
+    const queue = [args.id]
+    while (queue.length) {
+      const data = familyTree.get(queue.shift())
+      for (const pid of [data?.fid, data?.mid]) {
+        if (pid && !ancestors.includes(pid)) {
+          ancestors.push(pid)
+          queue.push(pid)
+        }
+      }
+    }
+    const people = [...ancestors, args.id]
+    const ids = [...people, ...people.flatMap(spousesOf)]
+    familyTree.config.roots = args.roots
+    familyTree.expandCollapse(args.roots[0], [...new Set(ids)], [], () => familyTree.center(args.id))
+    return false
+  })
   requireLoginBeforeEditing(familyTree)
   familyTree.on('redraw', centerExpandButtonsBetweenPartners)
   if (showPending.value) syncPendingView()
@@ -570,21 +603,67 @@ async function submitChange(payload) {
   }
 }
 
-// Library menaruh tombol "Lihat Keturunan" di tengah bawah kartu yang ditutup. Padahal anak-anak
-// milik PASANGAN, dan garis keturunan turun dari titik tengah di antara kedua kartu (ikon hati).
-// Setelah setiap render, geser tombol ke titik tengah itu.
+// Library menaruh tombol "Lihat Keturunan" menempel pada kartu yang ditutup (tengah bawah saat
+// ke bawah, tengah kanan saat ke samping). Padahal anak-anak milik PASANGAN, dan garis keturunan
+// keluar dari titik tengah di antara kedua kartu (ikon hati). Setelah render, geser ke sana.
 function centerExpandButtonsBetweenPartners() {
+  const side = isSideLayout()
   for (const group of familyTree.element.querySelectorAll('g[data-ctrl-ec-id]')) {
     const node = familyTree.getNode(group.getAttribute('data-ctrl-ec-id'))
     if (!node) continue
 
     const partner = familyTree.getNode(findCoParentId(node))
-    if (!partner || partner.y !== node.y) continue // tanpa pasangan / beda baris: biarkan
+    // Pasangan harus sebaris (ke bawah) / sekolom (ke samping); kalau tidak, biarkan.
+    if (!partner || (side ? partner.x !== node.x : partner.y !== node.y)) continue
 
-    const midX = (node.x + node.w / 2 + partner.x + partner.w / 2) / 2
-    group.setAttribute('transform', `matrix(1,0,0,1,${midX},${node.y + node.h})`)
+    const [x, y] = side
+      ? [node.x + node.w, (node.y + node.h / 2 + partner.y + partner.h / 2) / 2]
+      : [(node.x + node.w / 2 + partner.x + partner.w / 2) / 2, node.y + node.h]
+    group.setAttribute('transform', `matrix(1,0,0,1,${x},${y})`)
   }
 }
+
+// ---- Arah tampilan: "Ke Bawah" / "Ke Samping" ----
+
+function isSideLayout() {
+  return treeLayout.value === 'side'
+}
+
+function layoutConfig() {
+  return isSideLayout()
+    ? { orientation: FamilyTree.orientation.left, levelSeparation: 120 }
+    : { orientation: FamilyTree.orientation.top, levelSeparation: 100 }
+}
+
+// Template tombol yang posisinya bergantung arah. Library menggambar .plus dalam grup bertitik
+// nol di tepi kartu (lihat centerExpandButtonsBetweenPartners) dan .up dari pojok kiri atas kartu.
+function applyLayoutTemplates() {
+  const side = isSideLayout()
+  const plus = side
+    ? '<g transform="translate(12, -13)"><use xlink:href="#expand_side"></use></g>'
+    : '<g transform="translate(-68, 10)" style="cursor:pointer;">' +
+      '<title>Lihat Keturunan</title>' +
+      '<rect x="0" y="0" width="136" height="26" rx="13" ry="13" fill="#ffffff" stroke="#aeaeae" stroke-width="1"></rect>' +
+      '<path d="M14 10 l5 5 l5 -5" fill="none" stroke="#039BE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>' +
+      '<text x="79" y="17.5" text-anchor="middle" style="font-size: 12px; font-weight: bold;" fill="#333333">Lihat Keturunan</text>' +
+      '</g>'
+  for (const gender of ['male', 'female']) {
+    const t = FamilyTree.templates[`sriniz_${gender}`]
+    t.plus = plus
+    // Ke bawah: pil di tengah atas kartu. Ke samping: tombol bulat di kiri kartu, tengah vertikal.
+    t.up = side
+      ? `<use x="-38" y="32" xlink:href="#sriniz_${gender}_up_side"></use>`
+      : `<use x="105" y="-34" xlink:href="#sriniz_${gender}_up"></use>`
+  }
+}
+
+watch(treeLayout, () => {
+  if (!familyTree) return
+  applyLayoutTemplates()
+  const { orientation, levelSeparation } = layoutConfig()
+  familyTree.config.levelSeparation = levelSeparation
+  familyTree.setOrientation(orientation, null, () => familyTree.center(familyTree.config.roots[0]))
+})
 
 // Pasangan yang benar-benar menjadi orang tua kedua dari anak-anak node ini
 // (penting kalau seseorang punya lebih dari satu pasangan).

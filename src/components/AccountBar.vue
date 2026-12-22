@@ -1,8 +1,14 @@
 <script setup>
 import { currentUser, isAdmin, authReady } from '@/services/authState'
 import { signInWithGoogle, signOutUser, ensureLoggedIn } from '@/services/authActions'
-import { showPending, editFormOpen } from '@/services/viewState'
+import { showPending, editFormOpen, treeLayout } from '@/services/viewState'
 import GoogleIcon from '@/components/GoogleIcon.vue'
+
+// Ikon mini: satu kotak induk bercabang ke bawah / ke kanan.
+const LAYOUT_OPTIONS = [
+  { value: 'down', label: 'Ke Bawah', icon: 'M7 2v4M3 10V6h8v4' },
+  { value: 'side', label: 'Ke Samping', icon: 'M2 7h4M10 3H6v8h4' },
+]
 
 async function togglePending() {
   if (showPending.value) {
@@ -47,6 +53,22 @@ async function togglePending() {
       <span class="switch" aria-hidden="true"></span>
       <span>Tampilkan belum terverifikasi</span>
     </label>
+
+    <div class="layout-toggle" role="group" aria-label="Arah tampilan silsilah">
+      <button
+        v-for="opt in LAYOUT_OPTIONS"
+        :key="opt.value"
+        type="button"
+        :class="{ active: treeLayout === opt.value }"
+        :aria-pressed="treeLayout === opt.value"
+        @click="treeLayout = opt.value"
+      >
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+          <path :d="opt.icon" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        {{ opt.label }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -158,6 +180,38 @@ async function togglePending() {
 
 .pending-toggle.active .switch::after {
   transform: translateX(14px);
+}
+
+.layout-toggle {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  background: rgba(30, 30, 30, 0.92);
+  border: 1px solid #333;
+  border-radius: 999px;
+}
+
+.layout-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: #ddd;
+  font: inherit;
+  cursor: pointer;
+}
+
+.layout-toggle button.active {
+  background: #039be5;
+  color: #fff;
+}
+
+.layout-toggle button:focus-visible {
+  outline: 2px solid #039be5;
+  outline-offset: 2px;
 }
 
 .pending-toggle input:focus-visible + .switch {
