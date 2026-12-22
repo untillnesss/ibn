@@ -136,6 +136,14 @@ function myTree(domEl, x) {
     'Tambah Pasangan',
   )
 
+  // Pil "Lihat Leluhur" (gaya sama dengan "Lihat Keturunan", panah ke atas).
+  const ancestorPill = (id, color) =>
+    `<g id="${id}"><title>Lihat Leluhur</title>` +
+    '<rect x="0" y="0" width="130" height="26" rx="13" ry="13" fill="#ffffff" stroke="#aeaeae" stroke-width="1"></rect>' +
+    `<path d="M14 16 l5 -5 l5 5" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>` +
+    '<text x="76" y="17.5" text-anchor="middle" style="font-size: 12px; font-weight: bold;" fill="#333333">Lihat Leluhur</text>' +
+    '</g>'
+
   FamilyTree.templates.sriniz = Object.assign({}, FamilyTree.templates.base)
 
   FamilyTree.templates.sriniz.size = [340, 90]
@@ -161,15 +169,13 @@ function myTree(domEl, x) {
           <circle cx="11" cy="11" r="2" fill="#888888"></circle>
           <circle cx="17" cy="11" r="2" fill="#888888"></circle>
         </g>
-        <g id="sriniz_male_up">
-          <circle cx="15" cy="15" r="10" fill="#fff" stroke="#fff" stroke-width="1"></circle>
-          ${FamilyTree.icon.ft(15, 15, '#039BE5', 7.5, 7.5)}
+        <g id="collapse_pill" style="cursor:pointer;"><title>Sembunyikan Keturunan</title>
+          <rect x="0" y="0" width="190" height="26" rx="13" ry="13" fill="#ffffff" stroke="#aeaeae" stroke-width="1"></rect>
+          <path d="M14 16 l5 -5 l5 5" fill="none" stroke="#039BE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+          <text x="106" y="17.5" text-anchor="middle" style="font-size: 12px; font-weight: bold;" fill="#333333">Sembunyikan Keturunan</text>
         </g>
-
-        <g id="sriniz_female_up">
-          <circle cx="15" cy="15" r="10" fill="#fff" stroke="#fff" stroke-width="1"></circle>
-          ${FamilyTree.icon.ft(15, 15, '#FF46A3', 7.5, 7.5)}
-        </g>`
+        ${ancestorPill('sriniz_male_up', '#039BE5')}
+        ${ancestorPill('sriniz_female_up', '#FF46A3')}`
 
   const field0Template =
     '<text style="font-size: 16px; font-weight: bold;" fill="#ffffff" x="100" y="30">{val}</text>'
@@ -229,8 +235,10 @@ function myTree(domEl, x) {
   FamilyTree.templates.sriniz_male.img_0 = imgTemplate
   FamilyTree.templates.sriniz_female.img_0 = imgTemplate
 
-  FamilyTree.templates.sriniz_male.up = '<use x="310" y="0" xlink:href="#sriniz_male_up"></use>'
-  FamilyTree.templates.sriniz_female.up = '<use x="310" y="0" xlink:href="#sriniz_female_up"></use>'
+  // Tombol naik ke orang tua. Grupnya bertitik nol di POJOK KIRI ATAS kartu,
+  // jadi x=105 (=170-65) memusatkan pil 130px, y=-34 = 8px di atas kartu.
+  FamilyTree.templates.sriniz_male.up = '<use x="105" y="-34" xlink:href="#sriniz_male_up"></use>'
+  FamilyTree.templates.sriniz_female.up = '<use x="105" y="-34" xlink:href="#sriniz_female_up"></use>'
 
   // Pointer
   FamilyTree.templates.sriniz.pointer =
@@ -332,25 +340,20 @@ function myTree(domEl, x) {
     })
   })
 
+  // Hati = tanda pernikahan saja (tanpa data-ctrl-ec-id, jadi tidak bisa diklik).
+  // Fungsi tutup keturunan dipindah ke pil "Sembunyikan Keturunan" di bawah titik tengah
+  // pasangan, posisinya sama dengan pil "Lihat Keturunan" saat cabang tertutup.
+  // (Pakai <use>, bukan <g>, agar tidak ikut digeser centerExpandButtonsBetweenPartners.)
   familyTree.on('render-link', function (sender, args) {
-    if (args.cnode.ppid != undefined)
+    if (args.cnode.ppid != undefined) {
+      const { xa, ya } = args.p
+      const cardBottom = ya + FamilyTree.templates.sriniz.size[1] / 2
       args.html +=
-        '<use data-ctrl-ec-id="' +
-        args.node.id +
-        '" xlink:href="#heart" x="' +
-        args.p.xa +
-        '" y="' +
-        args.p.ya +
-        '"/>'
+        `<use xlink:href="#heart" x="${xa}" y="${ya}"/>` +
+        `<use data-ctrl-ec-id="${args.node.id}" xlink:href="#collapse_pill" x="${xa - 95}" y="${cardBottom + 10}"/>`
+    }
     if (args.cnode.isPartner && args.node.partnerSeparation == 50)
-      args.html +=
-        '<use data-ctrl-ec-id="' +
-        args.node.id +
-        '" xlink:href="#heart" x="' +
-        args.p.xb +
-        '" y="' +
-        args.p.yb +
-        '"/>'
+      args.html += `<use xlink:href="#heart" x="${args.p.xb}" y="${args.p.yb}"/>`
   })
 
   familyTree.on('field', function (sender, args) {
